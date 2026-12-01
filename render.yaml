@@ -9,7 +9,7 @@ databases:
 
 services:
   - type: web
-    name: vastago-sistema
+    name: vastagosistema
     runtime: docker
     plan: free
     healthCheckPath: /api/health

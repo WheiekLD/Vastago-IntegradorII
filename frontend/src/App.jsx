@@ -8,7 +8,7 @@ import Analitica from "./components/Analitica.jsx";
 import ProductoTerminado from "./components/ProductoTerminado.jsx";
 import Trazabilidad from "./components/Trazabilidad.jsx";
 import Asistente from "./components/Asistente.jsx";
-import { Usuarios } from "./components/Admin.jsx";
+import { Usuarios, Auditoria } from "./components/Admin.jsx";
 import Reportes from "./components/Reportes.jsx";
 import Correo from "./components/Correo.jsx";
 import CambiarPassword from "./components/CambiarPassword.jsx";
@@ -26,6 +26,7 @@ const VISTAS = [
   { id: "analitica", t: "Analítica IA", p: "analitica:ver", C: Analitica },
   { id: "asistente", t: "Asistente", p: "asistente:usar", C: Asistente },
   { id: "usuarios", t: "Usuarios", p: "usuarios:gestionar", C: Usuarios },
+  { id: "auditoria", t: "Auditoría", p: "auditoria:ver", C: Auditoria },
   { id: "reportes", t: "Reportes", p: "reportes:ver", C: Reportes },
   { id: "correo", t: "Correo y alertas", p: "correo:ver", C: Correo },
 ];
