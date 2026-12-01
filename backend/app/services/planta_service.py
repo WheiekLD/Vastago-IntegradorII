@@ -100,7 +100,14 @@ def registrar_consumo(cur, oid, secuencia, lote_insumo_id, cantidad, usuario, ip
     if etapa["estado"] != "En curso":
         raise ReglaNegocio("La etapa debe estar en curso para registrar consumos")
     _verificar_ejecutor(usuario, etapa)
-    lote = LoteInsumoRepository(cur).bloquear(lote_insumo_id)
+    lotes = LoteInsumoRepository(cur)
+    # Los movimientos manuales bloquean primero el insumo y luego sus lotes.
+    # Mantener el mismo orden evita un interbloqueo con consumos concurrentes.
+    referencia = cur_one(cur, "SELECT insumo_id FROM lotes_insumo WHERE id = %s", (lote_insumo_id,))
+    if not referencia:
+        raise ReglaNegocio("Lote de insumo no encontrado", 404)
+    stock_anterior = InsumoRepository(cur).bloquear_para_actualizar(referencia["insumo_id"])
+    lote = lotes.bloquear(lote_insumo_id)
     if not lote:
         raise ReglaNegocio("Lote de insumo no encontrado", 404)
     permitidos = {r["insumo_id"] for r in EtapaRepository(cur).insumos_planificados(oid) if r["secuencia"] == secuencia}
@@ -110,7 +117,6 @@ def registrar_consumo(cur, oid, secuencia, lote_insumo_id, cantidad, usuario, ip
         raise ReglaNegocio(f"El lote {lote['codigo']} está vencido")
     if lote["disponible"] + 1e-9 < cantidad:
         raise ReglaNegocio(f"Saldo insuficiente en el lote {lote['codigo']} (disponible {lote['disponible']:g} {lote['unidad']})")
-    stock_anterior=InsumoRepository(cur).bloquear_para_actualizar(lote["insumo_id"])
     mov = MovimientoRepository(cur).registrar(lote["insumo_id"], "SALIDA", cantidad,
                                               f"Consumo {orden['lote']} · {etapa['nombre']}", usuario["id"], oid, lote_insumo_id)
     ConsumoRepository(cur).registrar(etapa["id"], lote_insumo_id, cantidad, mov["id"], usuario["id"], ahora)
@@ -159,6 +165,8 @@ def despachar_pt(cur, lote_pt_id, cantidad, destino, motivo, usuario, ip=None, a
     lote = LotePTRepository(cur).bloquear(lote_pt_id)
     if not lote:
         raise ReglaNegocio("Lote de producto terminado no encontrado", 404)
+    if lote["fecha_vencimiento"] < (ahora.date() if ahora else date.today()):
+        raise ReglaNegocio("El lote de producto terminado está vencido")
     if lote["cantidad_disponible"] < cantidad:
         raise ReglaNegocio(f"Saldo insuficiente en el lote {lote['codigo']} (disponible {lote['cantidad_disponible']})")
     MovimientoPTRepository(cur).registrar(lote_pt_id, "SALIDA", cantidad, destino, motivo, usuario["id"], ahora)

@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from psycopg2.extras import RealDictCursor
 from psycopg2.pool import ThreadedConnectionPool
+from flask import g, has_app_context, has_request_context, request
 
 _pool = None
 
@@ -9,7 +10,7 @@ _pool = None
 def init_pool(dsn, minconn=1, maxconn=10):
     global _pool
     if _pool is None:
-        _pool = ThreadedConnectionPool(minconn, maxconn, dsn, cursor_factory=RealDictCursor)
+        _pool = ThreadedConnectionPool(minconn, maxconn, dsn, connect_timeout=5, cursor_factory=RealDictCursor)
     return _pool
 
 
@@ -19,6 +20,12 @@ def transaction():
     conn = _pool.getconn()
     try:
         with conn.cursor() as cur:
+            if has_app_context():
+                usuario = getattr(g, "usuario", {})
+                ip = request.remote_addr if has_request_context() else getattr(g, "auditoria_ip", "")
+                cur.execute("SELECT set_config('app.actor_id', %s, true), set_config('app.actor_ip', %s, true), "
+                            "set_config('app.actor_nombre', %s, true)",
+                            (str(usuario.get("id", "")), ip or "", usuario.get("nombre", "")))
             yield cur
         conn.commit()
     except Exception:

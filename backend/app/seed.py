@@ -113,7 +113,8 @@ def main(if_empty=False):
                 cur.execute("SELECT count(*) FROM usuarios")
                 if cur.fetchone()[0] > 0:
                     print("La base de datos ya contiene datos: no se modifica."); conn.close(); return
-        cur.execute("DROP TABLE IF EXISTS correo_envios, correo_config, app_migraciones")
+        cur.execute("DROP TABLE IF EXISTS auditoria_vinculos,auditoria_confirmaciones,auditoria_archivos,auditoria_observaciones,auditoria_cuentas_prueba,auditoria_ejecuciones, "
+                    "recuperacion_solicitudes, mediciones_operaciones, correo_envios, correo_config, app_migraciones")
         for f in ("schema.sql", "seed_catalogo.sql"):
             cur.execute(open(os.path.join(ROOT, "db", f), encoding="utf-8").read())
         from app.migrate import upgrade

@@ -23,7 +23,7 @@ def login(email, password, ip, user_agent):
     error = None
     with transaction() as cur:
         users, sess, aud = UsuarioRepository(cur), SesionRepository(cur), AuditoriaRepository(cur)
-        u = users.find_by_email(email)
+        u = users.find_by_email(email, bloquear=True)
         if not u:
             sec.verify_password(password, _DUMMY)
             aud.registrar("LOGIN_FALLIDO", email=email, ip=ip, exito=False, detalle={"motivo": "usuario"})
@@ -49,19 +49,27 @@ def login(email, password, ip, user_agent):
 def refresh(refresh_token, ip, user_agent):
     """Rotación: el refresh token usado se revoca y se emite uno nuevo (detecta reutilización)."""
     cfg = current_app.config
+    error = None
     with transaction() as cur:
         users, sess, aud = UsuarioRepository(cur), SesionRepository(cur), AuditoriaRepository(cur)
         h = sec.hash_token(refresh_token)
-        s = sess.buscar_valida(h)
+        s = sess.bloquear_para_rotar(h)
         if not s:
             raise AuthError("Sesión inválida o expirada")
-        u = users.get_con_rol(s["usuario_id"])
-        if not u or not u["activo"]:
-            raise AuthError("Usuario inactivo")
-        sess.revocar(h)
-        nuevo, nuevo_hash = sec.nuevo_refresh_token()
-        sess.crear(u["id"], nuevo_hash, datetime.now(timezone.utc) + timedelta(days=cfg["REFRESH_TOKEN_DAYS"]), ip, user_agent)
-        aud.registrar("TOKEN_REFRESCADO", u["id"], u["email"], ip=ip)
+        if s["revocada"] or s["expira_en"] <= datetime.now(timezone.utc):
+            aud.registrar("REFRESH_RECHAZADO", s["usuario_id"], ip=ip, exito=False,
+                          detalle={"motivo": "revocado" if s["revocada"] else "expirado"})
+            error = AuthError("Sesión inválida o expirada")
+        else:
+            u = users.get_con_rol(s["usuario_id"])
+            if not u or not u["activo"]:
+                raise AuthError("Usuario inactivo")
+            sess.revocar(h)
+            nuevo, nuevo_hash = sec.nuevo_refresh_token()
+            sess.crear(u["id"], nuevo_hash, datetime.now(timezone.utc) + timedelta(days=cfg["REFRESH_TOKEN_DAYS"]), ip, user_agent)
+            aud.registrar("TOKEN_REFRESCADO", u["id"], u["email"], ip=ip)
+    if error:
+        raise error
     usuario = {"id": u["id"], "nombre": u["nombre"], "email": u["email"], "rol": u["rol"], "token_version": u["token_version"]}
     return usuario, sec.crear_access_token(usuario), nuevo
 

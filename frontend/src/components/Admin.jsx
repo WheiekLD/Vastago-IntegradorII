@@ -42,9 +42,9 @@ export function Usuarios({ usuario, onSesionCerrada }) {
       <div className="row filters"><div className="field"><label htmlFor="usuarios-buscar">Buscar usuario</label><input id="usuarios-buscar" type="search" placeholder="Nombre, correo o rol" value={q} onChange={e => setQ(e.target.value)} /></div>
         <div className="field"><label htmlFor="usuarios-estado">Estado</label><select id="usuarios-estado" value={estado} onChange={e => setEstado(e.target.value)}><option value="activos">Activos</option><option value="inactivos">Inactivos</option><option value="todos">Todos</option></select></div></div>
       {err && !mode && <p className="err" role="alert">{err}</p>}{notice && <p className="success" role="status">{notice}</p>}
-      {loading ? <p>Cargando usuarios…</p> : <><p className="muted">{visibles.length} usuarios encontrados</p><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Estado</th><th>Acciones</th></tr></thead>
+      {loading ? <p>Cargando usuarios…</p> : <><p className="muted">{visibles.length} usuarios encontrados</p><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Estado</th><th>Último ingreso (Lima)</th><th>Acciones</th></tr></thead>
         <tbody>{visibles.map(user => <tr key={user.id}><td>{user.nombre}{user.id === usuario.id && <small className="muted"> (tu cuenta)</small>}</td><td>{user.email}</td><td>{user.rol}</td>
-          <td><span className={"badge " + (user.activo ? "b-ok" : "b-crit")}>{user.activo ? "Activo" : "Inactivo"}</span></td><td><div className="row">
+          <td><span className={"badge " + (user.activo ? "b-ok" : "b-crit")}>{user.activo ? "Activo" : "Inactivo"}</span></td><td>{user.ultimo_acceso ? new Date(user.ultimo_acceso).toLocaleString("es-PE", { timeZone: "America/Lima" }) : "Sin ingreso registrado"}</td><td><div className="row">
             <button className="btn g sm" disabled={busy} onClick={() => abrir("editar", user)}>Editar</button>
             {user.id !== usuario.id && <><button className="btn g sm" disabled={busy} onClick={() => abrir("password", user)}>Restablecer contraseña</button><button className="btn g sm" disabled={busy} onClick={() => alternar(user)}>{user.activo ? "Desactivar" : "Activar"}</button></>}
           </div></td></tr>)}</tbody></table>{!visibles.length && <p className="empty">No hay usuarios que coincidan con tu búsqueda.</p>}</>}
@@ -64,10 +64,38 @@ export function Usuarios({ usuario, onSesionCerrada }) {
 }
 
 export function Auditoria() {
-  const [l, setL] = useState([]), [err, setErr] = useState("");
-  useEffect(() => { api.auditoria().then(setL).catch((e) => setErr(e.message)); }, []);
-  return (<div className="panel"><p className="muted">Bitácora de solo-anexar: ningún usuario puede modificar ni borrar estos registros.</p>{err && <p className="err">{err}</p>}
-    <table><thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Entidad</th><th>IP</th><th>Resultado</th></tr></thead>
-      <tbody>{l.map((r) => <tr key={r.id}><td>{new Date(r.fecha).toLocaleString("es-PE")}</td><td>{r.email || "—"}</td><td>{r.accion}</td><td>{r.entidad || "—"}</td><td>{r.ip || "—"}</td>
-        <td><span className={"badge " + (r.exito ? "b-ok" : "b-crit")}>{r.exito ? "OK" : "Fallido"}</span></td></tr>)}</tbody></table></div>);
+  const [l, setL] = useState([]), [err, setErr] = useState(""), [loading, setLoading] = useState(true);
+  const [q, setQ] = useState(""), [resultado, setResultado] = useState("todos");
+  const cargar = useCallback(async () => {
+    setLoading(true); setErr("");
+    try { setL(await api.auditoria()); } catch (e) { setErr(e.message); } finally { setLoading(false); }
+  }, []);
+  useEffect(() => { cargar(); }, [cargar]);
+  const visibles = l.filter(r => (resultado === "todos" || r.exito === (resultado === "ok")) &&
+    `${r.actor_nombre || ""} ${r.email || ""} ${r.accion} ${r.entidad || ""} ${r.ip || ""}`.toLowerCase().includes(q.toLowerCase()));
+  const valor = v => v == null ? "Sin valor" : typeof v === "object" ? JSON.stringify(v) : String(v);
+  const incidencias = {};
+  l.filter(r => !r.exito && r.ip && Date.now() - new Date(r.fecha).getTime() < 15 * 60000)
+    .forEach(r => { incidencias[r.ip] = (incidencias[r.ip] || 0) + 1; });
+  const sospechosas = Object.entries(incidencias).filter(([, total]) => total >= 5);
+  return <div className="panel">
+    <div className="toolbar"><p className="muted">Últimos 200 eventos. Solo consulta: los registros no se editan ni se eliminan.</p><button className="btn g" onClick={cargar} disabled={loading}>Actualizar bitácora</button></div>
+    <div className="row filters"><div className="field"><label htmlFor="auditoria-buscar">Buscar responsable o actividad</label><input id="auditoria-buscar" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Nombre, correo, acción o IP" /></div>
+      <div className="field"><label htmlFor="auditoria-resultado">Resultado</label><select id="auditoria-resultado" value={resultado} onChange={e => setResultado(e.target.value)}><option value="todos">Todos</option><option value="ok">Correctos</option><option value="fallido">Fallidos o denegados</option></select></div></div>
+    {err && <p className="err" role="alert">{err}</p>}
+    {!!sospechosas.length && <p className="err" role="status">Revisar actividad: {sospechosas.map(([ip, n]) => `${n} fallos desde ${ip}`).join("; ")} en los últimos 15 minutos entre los eventos cargados. Pueden corresponder a pruebas autorizadas; no confirman una intrusión.</p>}
+    {loading ? <p>Cargando bitácora…</p> : <><p className="muted">{visibles.length} eventos encontrados. Horario de Lima (UTC−5).</p>
+      <table className="audit-table"><thead><tr><th>Fecha y hora</th><th>Responsable</th><th>Acción</th><th>Entidad</th><th>IP</th><th>Resultado</th><th>Evidencia del cambio</th></tr></thead>
+        <tbody>{visibles.map(r => <tr key={r.id}>
+          <td>{new Date(r.fecha).toLocaleString("es-PE", { timeZone: "America/Lima" })}</td>
+          <td>{r.actor_nombre || (r.usuario_id ? `Usuario #${r.usuario_id} (nombre no registrado)` : r.detalle?.usuario_bd ? `Conexión BD: ${r.detalle.usuario_bd}` : "Sistema o acceso sin identificar")}{r.email && <small className="audit-email">{r.email}</small>}</td>
+          <td>{r.accion}</td><td>{r.entidad || "—"}</td><td>{r.ip || "—"}</td>
+          <td><span className={"badge " + (r.exito ? "b-ok" : "b-crit")}>{r.exito ? "OK" : "Fallido"}</span></td>
+          <td><details className="audit-details"><summary>Ver detalle del evento {r.id}</summary>
+            {!!Object.keys(r.detalle?.cambios || {}).length && <table className="mini"><thead><tr><th>Campo</th><th>Antes</th><th>Después</th></tr></thead>
+              <tbody>{Object.entries(r.detalle.cambios).map(([campo, v]) => <tr key={campo}><td>{campo}</td><td>{valor(v.antes)}</td><td>{valor(v.despues)}</td></tr>)}</tbody></table>}
+            <pre>{JSON.stringify(Object.fromEntries(Object.entries(r.detalle || {}).filter(([k]) => k !== "cambios")), null, 2)}</pre>
+          </details></td>
+        </tr>)}</tbody></table>{!visibles.length && <p className="empty">No hay eventos que coincidan con los filtros.</p>}</>}
+  </div>;
 }

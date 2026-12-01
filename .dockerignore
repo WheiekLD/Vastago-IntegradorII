@@ -6,3 +6,9 @@ evidencias
 docs
 *.dump
 .env
+.local
+.venv
+.impeccable
+backups
+*.dump.aes
+*.dump.json

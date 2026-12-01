@@ -138,10 +138,11 @@ class AuditoriaRepository(BaseRepository):
 
     def registrar(self, accion, usuario_id=None, email=None, entidad=None, detalle=None, ip=None, exito=True):
         import json
-        self._run("INSERT INTO auditoria (usuario_id, email, accion, entidad, detalle, ip, exito) "
-                  "VALUES (%s,%s,%s,%s,%s::jsonb,%s,%s)",
-                  (usuario_id, email, accion, entidad, json.dumps(detalle or {}, default=str), ip, exito))
+        self._run("INSERT INTO auditoria (usuario_id, actor_nombre, email, accion, entidad, detalle, ip, exito) "
+                  "VALUES (%s,coalesce(nullif(current_setting('app.actor_nombre',true),''),"
+                  "(SELECT nombre FROM usuarios WHERE id=%s)),%s,%s,%s,%s::jsonb,%s,%s)",
+                  (usuario_id, usuario_id, email, accion, entidad, json.dumps(detalle or {}, default=str), ip, exito))
 
     def ultimos(self, limite=100):
-        return self._run("SELECT id, fecha, email, accion, entidad, detalle, ip, exito FROM auditoria "
+        return self._run("SELECT id, fecha, usuario_id, actor_nombre, email, accion, entidad, detalle, ip, exito FROM auditoria "
                          "ORDER BY id DESC LIMIT %s", (limite,))

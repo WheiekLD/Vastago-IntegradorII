@@ -54,11 +54,15 @@ def enviar_proveedor(job):
     key=current_app.config['RESEND_API_KEY']
     if not key:
         raise ValueError('Falta configurar RESEND_API_KEY en el servidor')
+    if job.get('caduca_en') and job['caduca_en'] <= datetime.now(timezone.utc):
+        raise ValueError('El código de este correo ha caducado; solicita uno nuevo')
+    from app.security import descifrar
+    html = descifrar(job['contenido_cifrado']) if job.get('contenido_cifrado') else job['contenido']
     # URL fija HTTPS. No se aceptan destinos de API proporcionados por usuarios.
     response=requests.post('https://api.resend.com/emails',headers={
         'Authorization':'Bearer '+key,'Content-Type':'application/json','Idempotency-Key':'vastago-'+job['clave']},
         json={'from':current_app.config['EMAIL_FROM'],'to':[job['destinatario']],
-              'subject':job['asunto'],'html':job['contenido']},timeout=(3,10),allow_redirects=False)
+              'subject':job['asunto'],'html':html},timeout=(3,10),allow_redirects=False)
     if response.status_code not in (200,201):
         messages={401:'La clave de Resend no es válida',403:'Resend no autoriza el remitente o destinatario; en pruebas utiliza el correo de tu cuenta',
                   429:'Se alcanzó el límite de envíos del proveedor',422:'El proveedor rechazó los datos del correo'}

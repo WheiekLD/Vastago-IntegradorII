@@ -16,12 +16,12 @@ def hash_password(password: str) -> str:
 def verify_password(password: str, hashed: str) -> bool:
     try:
         return bcrypt.checkpw(password.encode(), hashed.encode())
-    except ValueError:
+    except (ValueError, TypeError, AttributeError):
         return False
 
 
 def validar_politica_password(p: str):
-    """OWASP ASVS 2.1: longitud >= 10, mayúscula, minúscula, número y símbolo."""
+    """Política del proyecto: longitud >= 10, mayúscula, minúscula, número y símbolo."""
     errores = []
     if len(p.encode("utf-8")) > 72: errores.append("máximo 72 bytes")
     if len(p) < 10: errores.append("mínimo 10 caracteres")
@@ -109,7 +109,13 @@ def login_required(permiso=None):
             except jwt.InvalidTokenError:
                 return jsonify(error="Token inválido"), 401
             from app.repositories.usuarios import UsuarioRepository
-            actual = UsuarioRepository().get_con_rol(int(claims["sub"]))
+            try:
+                uid = int(claims["sub"])
+            except (ValueError, TypeError):
+                return jsonify(error="Token inválido"), 401
+            if uid <= 0 or uid > 2147483647:
+                return jsonify(error="Token inválido"), 401
+            actual = UsuarioRepository().get_con_rol(uid)
             if not actual or not actual["activo"] or claims.get("ver", 0) != actual["token_version"]:
                 return jsonify(error="Tu sesión cambió o fue revocada. Inicia sesión nuevamente."), 401
             g.usuario = {"id": actual["id"], "rol": actual["rol"], "nombre": actual["nombre"], "email": actual["email"]}

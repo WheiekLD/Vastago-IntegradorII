@@ -12,17 +12,25 @@ def create_app(overrides=None):
     app.config.from_object(Config)
     app.config.update(overrides or {})
     Config.validate()
+    if app.config["TRUST_PROXY"]:
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=0)
     app.config["MAX_CONTENT_LENGTH"] = 64 * 1024          # cuerpo máximo 64 KB
     app.config["RATELIMIT_ENABLED"] = app.config["RATELIMIT_ENABLED"]
     init_pool(app.config["DATABASE_URL"])
+    from app import mediciones
+    app.before_request(mediciones.iniciar)
+    app.after_request(mediciones.finalizar)
     limiter.init_app(app)
     app.config.setdefault("COMPRESS_MIMETYPES", ["text/html", "text/css", "application/javascript", "text/javascript", "application/json"])
     app.config["COMPRESS_MIN_SIZE"] = 500
     if app.config.get("ENABLE_COMPRESSION", True):
         Compress(app)                                       # gzip/brotli: estrategia WPO
 
-    from app.routes import asistente, auth, correo, negocio, panel, planta, reportes
+    from app.routes import asistente, auditorias, auth, correo, negocio, panel, planta, recuperacion, reportes
     app.register_blueprint(auth.bp)
+    app.register_blueprint(auditorias.bp)
+    app.register_blueprint(recuperacion.bp)
     app.register_blueprint(negocio.bp)
     app.register_blueprint(planta.bp)
     app.register_blueprint(panel.bp)

@@ -66,7 +66,8 @@ class EtapaRepository(BaseRepository):
                          (usuario_id,), one=True) is not None
 
     def equipo(self, equipo_id):
-        return self._run("SELECT id, codigo, tipo, activo FROM equipos WHERE id = %s", (equipo_id,), one=True)
+        # Serializa la reserva entre órdenes distintas antes de revisar si está ocupado.
+        return self._run("SELECT id, codigo, tipo, activo FROM equipos WHERE id = %s FOR UPDATE", (equipo_id,), one=True)
 
 
 class ConsumoRepository(BaseRepository):
@@ -110,7 +111,7 @@ class LotePTRepository(BaseRepository):
             "ORDER BY l.fecha_produccion DESC, l.id DESC")
 
     def bloquear(self, lote_id):
-        return self._run("SELECT l.id, l.codigo, l.cantidad_disponible, p.nombre AS producto FROM lotes_pt l "
+        return self._run("SELECT l.id, l.codigo, l.cantidad_disponible, l.fecha_vencimiento, p.nombre AS producto FROM lotes_pt l "
                          "JOIN productos p ON p.id = l.producto_id WHERE l.id = %s FOR UPDATE OF l", (lote_id,), one=True)
 
 

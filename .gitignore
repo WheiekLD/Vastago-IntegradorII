@@ -1,6 +1,11 @@
 # Secretos y entorno local (NUNCA subir)
 .env
+.local/
+.venv/
+.impeccable/review/
 *.dump
+*.dump.aes
+*.dump.json
 backups/
 
 # Dependencias y artefactos de compilación

@@ -4,7 +4,11 @@ from .base import BaseRepository
 class UsuarioRepository(BaseRepository):
     tabla = "usuarios"
 
-    def find_by_email(self, email):
+    def find_by_email(self, email, bloquear=False):
+        if bloquear:
+            return self._run(
+                "SELECT u.*, r.nombre AS rol FROM usuarios u JOIN roles r ON r.id = u.rol_id "
+                "WHERE lower(u.email) = lower(%s) FOR UPDATE OF u", (email,), one=True)
         return self._run(
             "SELECT u.*, r.nombre AS rol FROM usuarios u JOIN roles r ON r.id = u.rol_id "
             "WHERE lower(u.email) = lower(%s)", (email,), one=True)
@@ -27,9 +31,10 @@ class UsuarioRepository(BaseRepository):
 
     def registrar_fallo(self, id_, max_intentos, minutos_bloqueo):
         return self._run(
-            "UPDATE usuarios SET intentos_fallidos = intentos_fallidos + 1, "
-            "bloqueado_hasta = CASE WHEN intentos_fallidos + 1 >= %s THEN now() + (%s || ' minutes')::interval "
-            "ELSE bloqueado_hasta END WHERE id = %s RETURNING intentos_fallidos, bloqueado_hasta",
+            "UPDATE usuarios SET intentos_fallidos = CASE WHEN bloqueado_hasta<=now() THEN 1 ELSE intentos_fallidos+1 END, "
+            "bloqueado_hasta = CASE WHEN (CASE WHEN bloqueado_hasta<=now() THEN 1 ELSE intentos_fallidos+1 END) >= %s "
+            "THEN now() + (%s || ' minutes')::interval ELSE NULL END "
+            "WHERE id = %s RETURNING intentos_fallidos, bloqueado_hasta",
             (max_intentos, str(minutos_bloqueo), id_), one=True)
 
     def registrar_acceso(self, id_):
@@ -69,6 +74,13 @@ class SesionRepository(BaseRepository):
     def buscar_valida(self, token_hash):
         return self._run("SELECT * FROM sesiones WHERE token_hash = %s AND NOT revocada AND expira_en > now()",
                          (token_hash,), one=True)
+
+    def bloquear_para_rotar(self, token_hash):
+        # El mismo bloqueo de usuario que toma el cambio de contraseña evita
+        # que una rotación concurrente cree una sesión después de revocarlas.
+        self._run("SELECT id FROM usuarios WHERE id=(SELECT usuario_id FROM sesiones WHERE token_hash=%s) FOR UPDATE",
+                  (token_hash,))
+        return self._run("SELECT * FROM sesiones WHERE token_hash=%s FOR UPDATE", (token_hash,), one=True)
 
     def revocar(self, token_hash):
         self._run("UPDATE sesiones SET revocada = TRUE WHERE token_hash = %s", (token_hash,))

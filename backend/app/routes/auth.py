@@ -1,7 +1,7 @@
 import re
 import psycopg2
 from flask import Blueprint, current_app, g, jsonify, make_response, request
-from app.extensions import limiter
+from app.extensions import limiter, limitar_login
 from app.security import (login_required, hash_password, validar_politica_password, cifrar, descifrar, PERMISOS)
 from app.services import auth_service
 from app.repositories.usuarios import UsuarioRepository, SesionRepository
@@ -26,16 +26,19 @@ def _csrf_ok():
 
 
 @bp.post("/login")
-@limiter.limit("10 per minute")
+@limitar_login
 def login():
-    data = request.get_json(silent=True) or {}
-    email, password = str(data.get("email", ""))[:120], str(data.get("password", ""))[:128]
-    if not EMAIL_RE.match(email) or not password:
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("email"), str) or not isinstance(data.get("password"), str):
+        return jsonify(error="Credenciales inválidas"), 401
+    email, password = data["email"].strip().lower(), data["password"]
+    if len(email) > 120 or not EMAIL_RE.fullmatch(email) or not password or len(password.encode("utf-8")) > 72:
         return jsonify(error="Credenciales inválidas"), 401
     try:
         usuario, access, refresh = auth_service.login(email, password, request.remote_addr, request.user_agent.string)
     except auth_service.AuthError as e:
         return jsonify(error=str(e)), e.status
+    g.usuario = usuario
     resp = make_response(jsonify(access_token=access, usuario=usuario, permisos=_permisos(usuario["rol"])))
     return _set_cookie(resp, refresh)
 
@@ -54,6 +57,7 @@ def refresh():
         resp = make_response(jsonify(error=str(e)), e.status)
         resp.delete_cookie(COOKIE, path="/api/auth")
         return resp
+    g.usuario = usuario
     resp = make_response(jsonify(access_token=access, usuario=usuario, permisos=_permisos(usuario["rol"])))
     return _set_cookie(resp, nuevo)
 
@@ -85,20 +89,35 @@ def listar_usuarios():
 @bp.post("/usuarios")
 @login_required("usuarios:gestionar")
 def crear_usuario():
-    d = request.get_json(silent=True) or {}
-    nombre, email, rol = str(d.get("nombre", "")).strip()[:100], str(d.get("email", "")).strip()[:120], d.get("rol")
-    password, telefono = str(d.get("password", "")), str(d.get("telefono", ""))[:20]
-    if not nombre or not EMAIL_RE.match(email) or rol not in {"Administrador", "Jefe de Producción", "Almacenero", "Gerente", "Operario"}:
+    d = request.get_json(silent=True)
+    if not isinstance(d, dict) or not all(isinstance(d.get(k), str) for k in ("nombre", "email", "rol", "password")):
         return jsonify(error="Datos inválidos"), 400
+    nombre, email, rol = d["nombre"].strip(), d["email"].strip().lower(), d["rol"]
+    password, telefono = d["password"], d.get("telefono", "")
+    if not 1 <= len(nombre) <= 100 or len(email) > 120 or not EMAIL_RE.fullmatch(email) or rol not in {"Administrador", "Jefe de Producción", "Almacenero", "Gerente", "Operario"}:
+        return jsonify(error="Datos inválidos"), 400
+    if not isinstance(telefono, str) or telefono and not re.fullmatch(r"[+\d ()-]{6,24}", telefono):
+        return jsonify(error="Teléfono inválido"), 400
+    telefono = telefono.strip()
     fallos = validar_politica_password(password)
     if fallos:
         return jsonify(error="Contraseña débil: falta " + ", ".join(fallos)), 400
-    repo = UsuarioRepository()
-    if repo.find_by_email(email):
+    try:
+        with transaction() as cur:
+            repo = UsuarioRepository(cur)
+            if repo.find_by_email(email):
+                return jsonify(error="El correo ya está registrado"), 409
+            u = repo.crear(nombre, email, hash_password(password), rol, cifrar(telefono) if telefono else None)
+            AuditoriaRepository(cur).registrar("USUARIO_CREADO", g.usuario["id"], entidad="usuarios",
+                                              detalle={"nuevo_id": u["id"], "rol": rol}, ip=request.remote_addr)
+            # Marca de servidor WSGI, no cabecera ni dato aceptado del navegador.
+            run_id = request.environ.get("vastago.auditoria_ejecucion")
+            if run_id:
+                cur.execute("INSERT INTO auditoria_cuentas_prueba(usuario_id,ejecucion_id) "
+                            "SELECT %s,id FROM auditoria_ejecuciones WHERE id=%s AND usuario_id=%s AND estado='En curso'",
+                            (u["id"], run_id, g.usuario["id"]))
+    except psycopg2.errors.UniqueViolation:
         return jsonify(error="El correo ya está registrado"), 409
-    u = repo.crear(nombre, email, hash_password(password), rol, cifrar(telefono) if telefono else None)
-    AuditoriaRepository().registrar("USUARIO_CREADO", g.usuario["id"], entidad="usuarios",
-                                    detalle={"nuevo_id": u["id"], "rol": rol}, ip=request.remote_addr)
     return jsonify(u), 201
 
 

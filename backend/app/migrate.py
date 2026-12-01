@@ -10,6 +10,8 @@ def upgrade(cur):
     cur.execute(path.read_text(encoding="utf-8"))
     from app.datos_reales import aplicar
     aplicar(cur)                      # histórico real de grageado, pronóstico y kardex de insumos (una sola vez)
+    for filename in ("upgrade_security_audit.sql", "upgrade_integrity_audit.sql", "upgrade_operaciones.sql", "upgrade_clase_auditoria.sql", "upgrade_portal_auditoria.sql"):
+        cur.execute((path.parent / filename).read_text(encoding="utf-8"))
 
 
 def main():

@@ -1,4 +1,5 @@
 import re
+from datetime import date
 from flask import Blueprint, g, jsonify, request
 from app.db import transaction
 from app.security import login_required
@@ -12,15 +13,30 @@ bp = Blueprint("negocio", __name__, url_prefix="/api")
 
 
 def _num(valor, maximo):
+    if isinstance(valor, bool):
+        return None
     try:
         n = float(valor)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
-    return n if 0 < n <= maximo else None
+    if not 0 < n <= maximo:
+        return None
+    n = round(n, 3)
+    return n if n > 0 else None
 
 
 @bp.get("/health")
 def health():
+    from psycopg2 import Error
+    from psycopg2.pool import PoolError
+    try:
+        with transaction() as cur:
+            cur.execute("SET LOCAL statement_timeout = '2s'")
+            cur.execute("SELECT to_regclass('public.usuarios') IS NOT NULL AS disponible")
+            if not cur.fetchone()["disponible"]:
+                return jsonify(status="unavailable"), 503
+    except (Error, PoolError):
+        return jsonify(status="unavailable"), 503
     return jsonify(status="ok")
 
 
@@ -36,6 +52,8 @@ def inventario():
 def movimiento(insumo_id):
     """Ingreso (con lote de proveedor y vencimiento) o salida manual (del lote indicado o por FEFO)."""
     d = request.get_json(silent=True) or {}
+    if not isinstance(d, dict):
+        return jsonify(error="Datos inválidos"), 400
     tipo, cantidad = d.get("tipo", "INGRESO"), _num(d.get("cantidad"), 1_000_000)
     if tipo not in ("INGRESO", "SALIDA"):
         return jsonify(error="Datos inválidos"), 400
@@ -43,11 +61,16 @@ def movimiento(insumo_id):
         return jsonify(error="Ingresa una cantidad mayor que 0 y no superior a 1 000 000"), 400
     codigo = str(d.get("lote", "") or "")[:30].strip()
     proveedor = str(d.get("proveedor", "") or "")[:100].strip() or None
-    vencimiento = str(d.get("vencimiento", "") or "")[:10] or None
-    if vencimiento and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", vencimiento):
-        return jsonify(error="Fecha de vencimiento inválida (AAAA-MM-DD)"), 400
+    vencimiento = d.get("vencimiento") or None
+    if vencimiento:
+        try:
+            if not isinstance(vencimiento, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", vencimiento):
+                raise ValueError
+            date.fromisoformat(vencimiento)
+        except ValueError:
+            return jsonify(error="Fecha de vencimiento inválida (AAAA-MM-DD)"), 400
     lote_id = d.get("lote_id")
-    if lote_id is not None and not isinstance(lote_id, int):
+    if lote_id is not None and (type(lote_id) is not int or lote_id <= 0):
         return jsonify(error="Datos inválidos"), 400
     motivo = str(d.get("motivo", ""))[:120] or None
     try:

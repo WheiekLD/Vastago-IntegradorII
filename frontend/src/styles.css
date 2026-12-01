@@ -78,3 +78,18 @@ table.mini{margin-top:8px}table.mini th,table.mini td{padding:5px 8px;font-size:
 .asis-form{display:flex;gap:10px;padding:14px 20px;border-top:1px solid var(--gris);background:var(--crema2)}
 .asis-form input{flex:1;padding:11px 13px;border:1px solid var(--gris);border-radius:8px;font-size:14px;background:#fff;color:var(--c900)}
 @media (max-width:700px){.msg{max-width:100%}.asis-form{flex-direction:column}}
+
+/* Recuperación y evidencia de operaciones: misma paleta del sistema. */
+.recovery-flow{overflow-wrap:anywhere}.recovery-flow h2{font-size:22px;margin:0 0 12px}.recovery-flow p{line-height:1.5;font-size:16px}
+.recovery-flow .row{gap:10px;flex-wrap:wrap}.recovery-flow input,.recovery-form input{font-size:16px}
+.recovery-restart{display:block;margin-top:16px;padding:6px 0}.recovery-flow .recovery-help{margin-top:24px;font-size:14px}
+.login-policy{margin-top:18px;color:var(--c600);font-size:14px}.login-policy p{line-height:1.5;margin-bottom:0}
+.login-policy summary,.audit-details summary{cursor:pointer;text-underline-offset:3px}
+.operation-time{margin-top:24px;padding:14px 16px;border:1px solid var(--gris);border-radius:12px;background:var(--crema2);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.operation-time strong,.operation-time span,.operation-time small{display:block}.operation-time span{margin-top:6px}
+.operation-time small{margin-top:8px;color:var(--c600);line-height:1.5}
+.audit-table{min-width:950px}.audit-email{display:block;overflow-wrap:anywhere;color:var(--c600);margin-top:4px}
+.audit-table>tbody>tr>td{vertical-align:top}
+.audit-details{min-width:180px;max-width:540px}.audit-details pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:var(--c700)}
+.audit-details table{table-layout:fixed;overflow-wrap:anywhere}
+.login-policy summary:focus-visible,.audit-details summary:focus-visible{outline:3px solid var(--car);outline-offset:3px}

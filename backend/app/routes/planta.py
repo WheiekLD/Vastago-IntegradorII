@@ -13,21 +13,23 @@ bp = Blueprint("planta", __name__, url_prefix="/api")
 
 
 def _num(valor, maximo, entero=False, minimo_exclusivo=True):
+    if isinstance(valor, bool):
+        return None
     try:
         n = float(valor)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     ok = (n > 0 if minimo_exclusivo else n >= 0) and n <= maximo
     if not ok or (entero and n != int(n)):
         return None
-    return int(n) if entero else n
+    if entero:
+        return int(n)
+    n = round(n, 3)
+    return n if not minimo_exclusivo or n > 0 else None
 
 
 def _int(valor):
-    try:
-        return int(valor)
-    except (TypeError, ValueError):
-        return None
+    return _num(valor, 2_147_483_647, entero=True)
 
 
 @bp.errorhandler(ReglaNegocio)
@@ -86,6 +88,8 @@ def ordenes():
 @login_required("produccion:escribir")
 def crear_orden():
     d = request.get_json(silent=True) or {}
+    if not isinstance(d, dict):
+        return jsonify(error="Datos inválidos"), 400
     cantidad = _num(d.get("cantidad"), 100_000, entero=True)
     pid, centro = _int(d.get("producto_id")), _int(d.get("centro_id")) if d.get("centro_id") not in (None, "") else None
     if cantidad is None or pid is None:
@@ -127,6 +131,8 @@ def detalle_orden(oid):
 @login_required("produccion:etapas")
 def iniciar(oid, seq):
     d = request.get_json(silent=True) or {}
+    if not isinstance(d, dict):
+        return jsonify(error="Datos inválidos"), 400
     with transaction() as cur:
         r = planta_service.iniciar_etapa(cur, oid, seq, g.usuario, _int(d.get("responsable_id")), _int(d.get("equipo_id")), request.remote_addr)
     return jsonify(r)
@@ -136,6 +142,8 @@ def iniciar(oid, seq):
 @login_required("produccion:etapas")
 def consumir(oid, seq):
     d = request.get_json(silent=True) or {}
+    if not isinstance(d, dict):
+        return jsonify(error="Datos inválidos"), 400
     cantidad, lote = _num(d.get("cantidad"), 1_000_000), _int(d.get("lote_insumo_id"))
     if cantidad is None or lote is None:
         return jsonify(error="Datos inválidos"), 400
@@ -148,6 +156,8 @@ def consumir(oid, seq):
 @login_required("produccion:etapas")
 def finalizar(oid, seq):
     d = request.get_json(silent=True) or {}
+    if not isinstance(d, dict):
+        return jsonify(error="Datos inválidos"), 400
     merma = _num(d.get("merma_kg", 0), 100_000, minimo_exclusivo=False)
     if merma is None:
         return jsonify(error="La merma debe ser un número mayor o igual que 0"), 400
@@ -177,6 +187,8 @@ def movimientos_pt(lid):
 @login_required("pt:escribir")
 def despachar(lid):
     d = request.get_json(silent=True) or {}
+    if not isinstance(d, dict):
+        return jsonify(error="Datos inválidos"), 400
     cantidad, destino = _num(d.get("cantidad"), 1_000_000, entero=True), str(d.get("destino", "")).strip()[:120]
     if cantidad is None or not destino:
         return jsonify(error="Indica una cantidad entera y el destino (cliente, tienda o canal)"), 400
