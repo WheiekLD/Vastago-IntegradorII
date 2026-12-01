@@ -26,7 +26,7 @@ const VISTAS = [
   { id: "analitica", t: "Analítica IA", p: "analitica:ver", C: Analitica },
   { id: "asistente", t: "Asistente", p: "asistente:usar", C: Asistente },
   { id: "usuarios", t: "Usuarios", p: "usuarios:gestionar", C: Usuarios },
-  { id: "auditoria", t: "Auditoría", p: "auditoria:ver", C: Auditoria },
+  { id: "auditoria", t: "Bitácora", p: "auditoria:ver", C: Auditoria },
   { id: "reportes", t: "Reportes", p: "reportes:ver", C: Reportes },
   { id: "correo", t: "Correo y alertas", p: "correo:ver", C: Correo },
 ];
