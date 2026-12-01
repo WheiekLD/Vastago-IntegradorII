@@ -6,6 +6,26 @@ import "../audit.css";
 const fecha = value => value ? new Date(value).toLocaleString("es-PE", { timeZone: "America/Lima" }) : "—";
 const valor = value => value == null ? "Sin valor" : typeof value === "object" ? JSON.stringify(value) : String(value);
 const milisegundos = value => Number(value || 0).toLocaleString("es-PE", { maximumFractionDigits: 1 }) + " ms";
+const claseResultado = value => ["Cumple", "Permitido", "Correcto", "Verificado", "Coincidente"].includes(value)
+  ? "audit-pass" : ["Hallazgo", "Fallida", "Denegado", "Fallido o denegado", "Revisar", "Diferente"].includes(value) ? "audit-fail" : "audit-pending";
+const claseConteo = value => typeof value !== "number" || !Number.isFinite(value) ? "audit-pending" : value === 0 ? "audit-pass" : "audit-fail";
+
+function RespuestaHttp({ code }) {
+  const clase = typeof code !== "number" ? "audit-pending" : code >= 200 && code < 400 ? "audit-pass" : code === 0 || code >= 400 ? "audit-fail" : "audit-pending";
+  return <span className={clase}>{code === 0 ? "Sin respuesta HTTP" : code == null ? "HTTP no medido" : "HTTP " + code}</span>;
+}
+
+function Indicador({ stat }) {
+  let clase = "";
+  if (["Hallazgos", "Duplicados", "Datos obligatorios inválidos", "Referencias inexistentes", "Diferencias de stock"].includes(stat.etiqueta)) clase = claseConteo(stat.valor);
+  if (["Pendientes", "Agrupaciones para revisar"].includes(stat.etiqueta)) clase = stat.valor > 0 ? "audit-pending" : claseConteo(stat.valor);
+  if (stat.etiqueta === "Comprobaciones conformes") clase = stat.valor > 0 ? "audit-pass" : "audit-pending";
+  if (["Sondeos correctos", "Pasos CRUD correctos", "Tablas verificadas"].includes(stat.etiqueta)) {
+    const ratio = String(stat.valor).match(/^(\d+)\s*\/\s*(\d+)$/);
+    clase = !ratio || Number(ratio[2]) === 0 ? "audit-pending" : ratio[1] === ratio[2] ? "audit-pass" : "audit-fail";
+  }
+  return <div><strong className={clase}>{stat.valor}</strong><span>{stat.etiqueta}</span></div>;
+}
 
 function Estado({ value }) {
   const clase = value === "Cumple" ? "ok" : value === "Hallazgo" || value === "Fallida" ? "bad" : "pending";
@@ -23,13 +43,14 @@ function EvidenciaVisual({ slug, data }) {
     <h2>Permisos comprobados por perfil</h2>
     {data.matriz?.length ? <Tabla wide label="Permisos de consulta por perfil y respuesta de la API" headers={["Perfil", ...data.matriz[0].comprobaciones.filter(c => c.metodo !== "POST").map(c => c.nombre)]}>
       {data.matriz.map(row => <tr key={row.rol}><th scope="row">{row.rol}</th>{row.comprobaciones.filter(c => c.metodo !== "POST").map(c => <td key={c.nombre}>
-        <span className={c.correcto ? "audit-pass" : "audit-fail"}>{c.esperado}</span><small>HTTP {c.http}{!c.correcto && " · Revisar"}</small>
+        <span className={claseResultado(c.esperado)}>{c.esperado}</span><small><RespuestaHttp code={c.http} /></small>
+        {!c.correcto && <small className="audit-fail">Revisar</small>}
       </td>)}</tr>)}
     </Tabla> : <p>No se obtuvieron respuestas suficientes para la matriz.</p>}
     {data.matriz?.some(r => r.comprobaciones.some(c => c.metodo === "POST")) && <>
-      <h2>Permisos para crear y registrar datos</h2><p className="audit-note">Se envían datos vacíos: HTTP 400 indica acceso con rechazo de validación; HTTP 403 indica acceso denegado. No se crean órdenes ni movimientos.</p>
+      <h2>Permisos para crear y registrar datos</h2><p className="audit-note">Se envían datos vacíos: HTTP 400 indica acceso con rechazo de validación; HTTP 403 indica acceso denegado. No se crean órdenes ni movimientos. El rojo identifica una denegación o una respuesta de error; «Coincide» indica que la respuesta cumple la política esperada.</p>
       <Tabla wide headers={["Perfil", "Operación", "Acceso esperado", "Respuesta observada"]}>
-        {data.matriz.flatMap(row => row.comprobaciones.filter(c => c.metodo === "POST").map(c => <tr key={row.rol + c.nombre}><td>{row.rol}</td><td>{c.nombre}</td><td>{c.esperado}</td><td className={c.correcto ? "audit-pass" : "audit-fail"}>HTTP {c.http} · {c.correcto ? "Coincide" : "Revisar"}</td></tr>))}
+        {data.matriz.flatMap(row => row.comprobaciones.filter(c => c.metodo === "POST").map(c => <tr key={row.rol + c.nombre}><td>{row.rol}</td><td>{c.nombre}</td><td className={claseResultado(c.esperado)}>{c.esperado}</td><td><RespuestaHttp code={c.http} /> · <span className={c.correcto ? "audit-pass" : "audit-fail"}>{c.correcto ? "Coincide" : "Revisar"}</span></td></tr>))}
       </Tabla>
     </>}
     <dl className="audit-policy">
@@ -42,7 +63,7 @@ function EvidenciaVisual({ slug, data }) {
     {Object.entries(data.cabeceras || {}).map(([key, value]) => <tr key={key}><td>{key}</td><td>{value || "No presente en este entorno"}</td></tr>)}
   </Tabla></>;
   if (slug === "base-datos") return <><h2>Validación de los registros</h2><Tabla headers={["Comprobación", "Registros o restricciones afectados"]}>
-    {(data.reglas || []).map(row => <tr key={row.nombre}><td>{row.nombre}</td><td className={row.cantidad ? "audit-fail" : "audit-pass"}>{row.cantidad}</td></tr>)}
+    {(data.reglas || []).map(row => <tr key={row.nombre}><td>{row.nombre}</td><td className={claseConteo(row.cantidad)}>{row.cantidad ?? "No medido"}</td></tr>)}
   </Tabla></>;
   if (slug === "logs") return <>
     {!!data.alertas?.length && <div className="audit-notice"><strong>Actividad para revisar</strong>
@@ -50,7 +71,7 @@ function EvidenciaVisual({ slug, data }) {
     <h2>Cronología de actividad</h2><Tabla wide headers={["Fecha y hora · Lima", "Responsable", "Actividad", "Origen", "Resultado"]}>
       {(data.eventos || []).map(row => <tr key={row.id}><td>{fecha(row.fecha)}</td>
         <td>{row.actor_nombre || row.email || "Sistema / identidad no registrada"}{row.prueba_auditoria && <small>Cuenta de auditoría</small>}</td>
-        <td>{row.accion}<small>{row.entidad}</small></td><td>{row.ip || "Proceso del servidor"}</td><td>{row.exito ? "Correcto" : "Fallido o denegado"}</td></tr>)}
+        <td>{row.accion}<small>{row.entidad}</small></td><td>{row.ip || "Proceso del servidor"}</td><td className={row.exito ? "audit-pass" : "audit-fail"}>{row.exito ? "Correcto" : "Fallido o denegado"}</td></tr>)}
     </Tabla>
   </>;
   if (slug === "cambios") return <>
@@ -68,15 +89,15 @@ function EvidenciaVisual({ slug, data }) {
   </>;
   if (slug === "integridad") return <>
     <h2>Operaciones CRUD ejecutadas</h2><ol className="audit-steps">{(data.pasos || []).map(row => <li key={row.paso}>
-      <div><strong>{row.paso}</strong><p>{row.detalle}</p></div><span className={row.correcto ? "audit-pass" : "audit-fail"}>HTTP {row.http} · {row.correcto ? "Verificado" : "Revisar"}</span>
+      <div><strong>{row.paso}</strong><p>{row.detalle}</p></div><span><RespuestaHttp code={row.http} /> · <span className={row.correcto ? "audit-pass" : "audit-fail"}>{row.correcto ? "Verificado" : "Revisar"}</span></span>
     </li>)}</ol>
     <h2>Coherencia de inventario</h2><Tabla headers={["Comprobación", "Diferencias detectadas"]}>
       {[["Stock y lotes", "diferencias_stock_lotes"], ["Movimiento y lote", "movimientos_lote_incorrecto"], ["Consumos de producción", "consumos_inconsistentes"]]
-        .map(([label, key]) => <tr key={key}><td>{label}</td><td>{data.integridad?.[key] ?? "No medido"}</td></tr>)}
+        .map(([label, key]) => <tr key={key}><td>{label}</td><td className={claseConteo(data.integridad?.[key])}>{data.integridad?.[key] ?? "No medido"}</td></tr>)}
     </Tabla>
   </>;
   if (slug === "cumplimiento") return <><h2>Matriz de prácticas y evidencias</h2><Tabla wide label="Matriz ISO: prácticas y evidencias; tabla desplazable" headers={["Referencia orientativa", "Práctica", "Evidencia encontrada"]}>
-    {(data.matriz_iso || []).map(row => <tr key={row.control}><td>{row.control}<small>{row.estado}</small></td><td>{row.practica}</td><td>{row.evidencia}{row.ejecucion_id && <small><a href={"/auditoria/" + row.apartado + "?ejecucion=" + encodeURIComponent(row.ejecucion_id)}>Consultar ejecución de origen</a> · {fecha(row.fecha)}</small>}</td></tr>)}
+    {(data.matriz_iso || []).map(row => <tr key={row.control}><td>{row.control}<small className={claseResultado(row.estado)}>{row.estado}</small></td><td>{row.practica}</td><td>{row.evidencia}{row.ejecucion_id && <small><a href={"/auditoria/" + row.apartado + "?ejecucion=" + encodeURIComponent(row.ejecucion_id)}>Consultar ejecución de origen</a> · {fecha(row.fecha)}</small>}</td></tr>)}
   </Tabla></>;
   if (slug === "rendimiento") {
     const samples = data.muestras_navegador || [];
@@ -92,7 +113,7 @@ function EvidenciaVisual({ slug, data }) {
         </div>)}</div>
       </>}
       {!!data.operaciones_crud?.length && <><h2>Tiempos de lectura y escritura dentro del servicio</h2><p className="audit-note">Operaciones reales sobre una cuenta temporal. Estos tiempos internos de la API no incluyen la red del navegador. La cuenta queda inactiva.</p>
-        <Tabla headers={["Operación", "Tiempo interno", "Resultado"]}>{data.operaciones_crud.map(row => <tr key={row.paso}><td>{row.paso}</td><td>{milisegundos(row.duracion_ms)}</td><td className={row.correcto ? "audit-pass" : "audit-fail"}>HTTP {row.http} · {row.correcto ? "Verificado" : "Revisar"}</td></tr>)}</Tabla>
+        <Tabla headers={["Operación", "Tiempo interno", "Resultado"]}>{data.operaciones_crud.map(row => <tr key={row.paso}><td>{row.paso}</td><td>{milisegundos(row.duracion_ms)}</td><td><RespuestaHttp code={row.http} /> · <span className={row.correcto ? "audit-pass" : "audit-fail"}>{row.correcto ? "Verificado" : "Revisar"}</span></td></tr>)}</Tabla>
       </>}
       <h2>Operaciones con mayor tiempo promedio en las últimas 24 horas</h2><Tabla wide label="Tiempos por operación; tabla desplazable" headers={["Operación", "Muestras", "Promedio del servidor", "Máximo del servidor"]}>
         {(data.rutas_lentas || []).map(row => <tr key={row.ruta + row.metodo}><td>{row.metodo} {row.ruta}</td><td>{row.muestras}</td><td>{milisegundos(row.promedio_ms)}</td><td>{milisegundos(row.maximo_ms)}</td></tr>)}
@@ -114,7 +135,7 @@ function EvidenciaVisual({ slug, data }) {
     {data.respaldo && <dl className="audit-policy">
       <div><dt>Archivo</dt><dd>{data.respaldo.archivo}</dd></div><div><dt>Formato</dt><dd>{data.respaldo.formato}</dd></div>
       <div><dt>Huella SHA-256</dt><dd className="audit-hash">{data.respaldo.sha256}</dd></div>
-      <div><dt>Verificación de restauración</dt><dd>{data.comparacion?.length ? milisegundos(data.restauracion_ms) : "Pendiente de un destino vacío e independiente."}</dd></div>
+      <div><dt>Verificación de restauración</dt><dd className={data.comparacion?.length ? "" : "audit-pending"}>{data.comparacion?.length ? milisegundos(data.restauracion_ms) : "Pendiente de un destino vacío e independiente."}</dd></div>
     </dl>}
     {data.modo_restauracion && <p className="audit-note">{data.modo_restauracion}.{!!data.comparacion?.length && " La siguiente ejecución puede usar el mismo destino."}</p>}
     {!!data.comparacion?.length && <Tabla wide label="Comparación del respaldo y la restauración; tabla desplazable" headers={["Tabla", "Filas del respaldo", "Filas restauradas", "Contenido"]}>
@@ -290,7 +311,7 @@ function PaginaAuditoria({ item, navigate, usuario }) {
             { etiqueta: "Comprobaciones conformes", valor: report.comprobaciones.filter(c => c.estado === "Cumple").length },
             { etiqueta: "Hallazgos", valor: report.comprobaciones.filter(c => c.estado === "Hallazgo").length },
             { etiqueta: "Pendientes", valor: report.comprobaciones.filter(c => c.estado === "Pendiente").length },
-          ]).map((stat, i) => <div key={i}><strong>{stat.valor}</strong><span>{stat.etiqueta}</span></div>)}</div>
+          ]).map((stat, i) => <Indicador key={i} stat={stat} />)}</div>
           <EvidenciaVisual slug={item.slug} data={report.visual} />
           <h2>Comprobaciones y resultado</h2><div className="audit-controls">{report.comprobaciones.map(c => <div className="audit-control" key={c.id}>
             <div><strong>{c.nombre}</strong><p>{c.detalle}</p><small>{c.manual ? "Revisión manual con evidencia adjunta" : "Comprobación técnica"}</small>{c.confirmacion && <small>Verificación manual de {c.confirmacion.responsable} · {fecha(c.confirmacion.fecha)}</small>}</div>
